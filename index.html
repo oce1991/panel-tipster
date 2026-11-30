@@ -658,6 +658,7 @@ html[data-access-role='guest'] nav [data-view='bankroll'], html[data-access-role
   <!-- BETS LOG -->
   <div class="view" id="view-bets">
     <div class="card"><h2>Resumen de mis apuestas</h2><p class="hint">Calculado con tus apuestas resueltas. Las pendientes y anuladas no cuentan para el acierto ni el rendimiento.</p><div id="betSummary" class="statgrid"></div></div>
+<div class="card"><h2>Rendimiento de mis apuestas</h2><p class="hint">Filtra por fecha del partido y agrupa por liga, mercado o mes. Las apuestas sin fecha quedan fuera cuando aplicas un filtro de fecha.</p><div class="grid3"><div><label for="ba-from">Desde</label><input type="date" id="ba-from" onchange="renderBetAnalysis()"></div><div><label for="ba-to">Hasta</label><input type="date" id="ba-to" onchange="renderBetAnalysis()"></div><div><label for="ba-group">Agrupar por</label><select id="ba-group" onchange="renderBetAnalysis()"><option value="liga">Liga</option><option value="market">Mercado</option><option value="month">Mes</option></select></div></div><div id="ba-result" aria-live="polite"></div></div>
     <div class="card">
       <h2><span class="tag">Registro</span> Nueva apuesta</h2>
       <div class="grid3">
@@ -4338,7 +4339,39 @@ function setBetsFilter(f){
   BETS_FILTER = f;
   renderBets();
 }
+function aggregateBetAnalysis(bets,from,to,group){
+ const result=new Map();let undated=0;
+ for(const b of bets){
+  const date=typeof b.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(b.date)?b.date:null;
+  if(!date&&(from||to)){undated++;continue}
+  if(date&&((from&&date<from)||(to&&date>to)))continue;
+  const label=group==='month'?(date?date.slice(0,7):'Sin fecha'):(String(b[group]||'').trim()||'Sin indicar');
+  if(!result.has(label))result.set(label,{label,total:0,win:0,loss:0,invalid:0,stake:0,profit:0});
+  const x=result.get(label);x.total++;
+  if(b.status!=='win'&&b.status!=='loss')continue;
+  if(b.status==='win')x.win++;else x.loss++;
+  const stake=Number(b.stake),odd=Number(b.odd);
+  if(!Number.isFinite(stake)||stake<=0||(b.status==='win'&&(!Number.isFinite(odd)||odd<=1))){x.invalid++;continue}
+  x.stake+=stake;x.profit+=b.status==='win'?stake*(odd-1):-stake;
+ }
+ return {groups:[...result.values()].sort((a,b)=>b.total-a.total||a.label.localeCompare(b.label,'es')),undated};
+}
+function renderBetAnalysis(){
+ const box=document.getElementById('ba-result');if(!box)return;
+ const from=document.getElementById('ba-from').value,to=document.getElementById('ba-to').value,group=document.getElementById('ba-group').value;
+ if(from&&to&&from>to){box.textContent='La fecha inicial debe ser anterior a la final.';return}
+ const {groups,undated}=aggregateBetAnalysis(BETS,from,to,group);
+ if(!groups.length){box.textContent='No hay apuestas para el periodo seleccionado.'+(undated?' Hay '+undated+' apuestas sin fecha que quedan fuera del filtro.':'');return}
+ let html='<div style="overflow-x:auto"><table><thead><tr><th>Grupo</th><th>Total</th><th>Resueltas</th><th>Acierto</th><th>Importe resuelto</th><th>Beneficio</th><th>Rendimiento</th></tr></thead><tbody>';
+ for(const x of groups){const n=x.win+x.loss,rate=n?(100*x.win/n).toFixed(1)+' %':'—',pct=x.stake?(100*x.profit/x.stake).toFixed(1)+' %':'—';
+  html+='<tr><td>'+escapeHtml(x.label)+'</td><td>'+x.total+'</td><td>'+n+'</td><td>'+rate+'</td><td>'+x.stake.toFixed(2)+' €</td><td>'+x.profit.toFixed(2)+' €</td><td>'+pct+'</td></tr>';
+ }
+ const bad=groups.reduce((sum,x)=>sum+x.invalid,0);
+ html+='</tbody></table></div><p class="hint">Acierto: ganadas / (ganadas + perdidas). Rendimiento: beneficio / importe de las apuestas resueltas con datos económicos válidos. No se incluyen pendientes ni anuladas.'+(bad?' '+bad+' apuestas resueltas tienen importe o cuota incompletos y no cuentan en los importes.':'')+(undated?' '+undated+' apuestas sin fecha quedan fuera del filtro.':'')+'</p>';
+ box.innerHTML=html;
+}
 function renderBets(){
+  renderBetAnalysis();
   const settled=BETS.filter(b=>b.status==='win'||b.status==='loss');
   const wins=settled.filter(b=>b.status==='win').length;
   const stake=settled.reduce((sum,b)=>sum+(Number(b.stake)||0),0);
