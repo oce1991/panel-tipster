@@ -4369,6 +4369,28 @@ function renderBetAnalysis(){
  const bad=groups.reduce((sum,x)=>sum+x.invalid,0);
  html+='</tbody></table></div><p class="hint">Acierto: ganadas / (ganadas + perdidas). Rendimiento: beneficio / importe de las apuestas resueltas con datos económicos válidos. No se incluyen pendientes ni anuladas.'+(bad?' '+bad+' apuestas resueltas tienen importe o cuota incompletos y no cuentan en los importes.':'')+(undated?' '+undated+' apuestas sin fecha quedan fuera del filtro.':'')+'</p>';
  box.innerHTML=html;
+ const months=new Map();
+ for(const b of BETS){
+  const date=typeof b.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(b.date)?b.date:null;
+  if(!date||(from&&date<from)||(to&&date>to)||(b.status!=='win'&&b.status!=='loss'))continue;
+  const stake=Number(b.stake),odd=Number(b.odd);
+  if(!Number.isFinite(stake)||stake<=0||(b.status==='win'&&(!Number.isFinite(odd)||odd<=1)))continue;
+  const month=date.slice(0,7),v=months.get(month)||{profit:0,count:0};v.profit+=b.status==='win'?stake*(odd-1):-stake;v.count++;months.set(month,v);
+ }
+ if(months.size){
+  const chart=document.createElement('section');chart.style.marginTop='20px';
+  const title=document.createElement('h3');title.textContent='Beneficio por mes';chart.appendChild(title);
+  const note=document.createElement('p');note.className='hint';note.textContent='Según la fecha del partido, con apuestas ganadas y perdidas de importes válidos. No representa una curva de banca por fecha de liquidación.';chart.appendChild(note);
+  const data=[...months.entries()].sort((a,b)=>a[0].localeCompare(b[0])),max=Math.max(...data.map(([,v])=>Math.abs(v.profit)),0.01);
+  for(const [month,v] of data){
+   const row=document.createElement('div');row.style.cssText='display:grid;grid-template-columns:65px minmax(40px,1fr) auto;gap:10px;align-items:center;margin:9px 0;font-size:13px';
+   const label=document.createElement('span');label.textContent=month;
+   const track=document.createElement('div');track.style.cssText='height:10px;border-radius:6px;background:#3b4541;overflow:hidden';
+   const bar=document.createElement('div');bar.style.cssText='height:100%;border-radius:6px;background:'+(v.profit<0?'#fb7185':'#c8ff37')+';width:'+(100*Math.abs(v.profit)/max)+'%';track.appendChild(bar);
+   const value=document.createElement('strong');value.textContent=(v.profit>0?'+':'')+v.profit.toFixed(2)+' € · '+v.count;row.append(label,track,value);chart.appendChild(row)
+  }
+  box.appendChild(chart);
+ }
 }
 function renderBets(){
   renderBetAnalysis();
@@ -4980,7 +5002,7 @@ boot();
 <script src="corner-history.js?v=20261120"></script>
 <script src="match-odds-detail.js?v=20261120b"></script>
 <script src="centro-estadisticas.js?v=20261126c"></script>
-<script src="jornada-estadisticas.js?v=20261130b"></script>
+<script src="jornada-estadisticas.js?v=20261130c"></script>
 <script src="rfef-import.js?v=20261127a"></script>
 <script src="validacion-mercados.js?v=20261130b"></script>
 
