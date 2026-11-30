@@ -70,7 +70,18 @@ function render(){
   try{const m=predictGoals(ht,at,fixture.liga,2.5);if([m.p1,m.pX,m.p2].every(v=>Number.isFinite(v)&&v>=0&&v<=1))model=m}catch(e){console.warn('Modelo no disponible',e)}
  }
  if(model){const bar=makeNode('div',undefined,'sj-model');for(const v of [model.p1,model.pX,model.p2])bar.append(makeNode('span',Math.round(v*100)+' %'));modelCard.append(bar,makeNode('small','1 local · X empate · 2 visitante. Estimación del modelo, no garantía.'))}else modelCard.append(makeNode('small',date&&date<today?'Modelo no mostrado para partidos pasados.':'Modelo no disponible: faltan datos suficientes o fecha confirmada.'));
- top.append(makeNode('span','Previa en datos','sj-preview-heading'),dashboard);
+ 
+ const trendsQuick=makeNode('div',undefined,'sj-preview-grid');
+ for(const [marketName,lineValue,title] of [['goals',1.5,'Más de 1,5 goles'],['goals',2.5,'Más de 2,5 goles'],['btts',0,'Ambos marcan'],['corners',9.5,'Más de 9,5 córneres']]){
+  const el=makeNode('section',undefined,'sj-preview-card'),values=makeNode('div',undefined,'sj-preview-values');
+  el.append(makeNode('h4',title));
+  const h=calculate(rows,home,'home',marketName,lineValue,10,cutoff,'total'),a=calculate(rows,away,'away',marketName,lineValue,10,cutoff,'total');
+  for(const v of [h,a])values.append(makeNode('strong',v.count?v.hits+'/'+v.count:'—'));
+  el.append(values,makeNode('small','Local en casa · visitante fuera'+(h.missing||a.missing?' · '+(h.missing+a.missing)+' sin datos':'')));
+  trendsQuick.append(el);
+ }
+ top.append(makeNode('span','Previa en datos','sj-preview-heading'),dashboard,trendsQuick);
+
  let label=isBtts?'Ambos marcan':markets[market].title+' · '+({total:'total del partido',for:'a favor',against:'en contra'})[side]+' · más de '+line;
  status.textContent=(date?'Partido: '+date.split('-').reverse().join('/')+' · '+(schedule.time?schedule.time+' h':'hora pendiente')+' · ':'')+'Histórico anterior al '+cutoff+' · '+label+'.';
  const selectedVenue=$('sj-venue').value,homeVenue=selectedVenue==='match'?'home':selectedVenue,awayVenue=selectedVenue==='match'?'away':selectedVenue;
