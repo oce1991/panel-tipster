@@ -85,6 +85,23 @@ function render(){
  let label=isBtts?'Ambos marcan':markets[market].title+' · '+({total:'total del partido',for:'a favor',against:'en contra'})[side]+' · más de '+line;
  status.textContent=(date?'Partido: '+date.split('-').reverse().join('/')+' · '+(schedule.time?schedule.time+' h':'hora pendiente')+' · ':'')+'Histórico anterior al '+cutoff+' · '+label+'.';
  const selectedVenue=$('sj-venue').value,homeVenue=selectedVenue==='match'?'home':selectedVenue,awayVenue=selectedVenue==='match'?'away':selectedVenue;
+ let quality=makeNode('section',undefined,'sj-trends');quality.append(makeNode('h3','Calidad de los datos'),makeNode('p','Cobertura de los últimos 10 partidos según la condición seleccionada. La antigüedad se mide desde la fecha de referencia.','sj-trend-note'));
+ let qw=makeNode('div',undefined,'sj-trend-scroll'),qt=makeNode('table',undefined,'sj-trend-table'),qh=makeNode('thead'),qr=makeNode('tr');
+ for(const h of ['Equipo','Goles','Córneres','Tarjetas'])qr.append(makeNode('th',h));qh.append(qr);qt.append(qh);let qb=makeNode('tbody');
+ for(const [team,venue] of [[home,homeVenue],[away,awayVenue]]){
+  const row=makeNode('tr');row.append(makeNode('th',show(team)));
+  for(const m of ['goals','corners','cards']){
+   const st=calculate(rows,team,venue,m,0,10,cutoff,'total'),cell=makeNode('td');
+   cell.append(makeNode('strong',st.count+'/10'));
+   const latest=st.games[0]?.date,age=latest?Math.floor((Date.parse(cutoff+'T00:00:00Z')-Date.parse(latest+'T00:00:00Z'))/86400000):null;
+   let msg=st.count<5?'Muestra pequeña':st.count<10?'Cobertura parcial':'Cobertura completa';
+   if(st.missing)msg+=' · '+st.missing+' sin dato';
+   if(age!==null&&age>90)msg+=' · último dato hace '+age+' días';
+   cell.append(makeNode('span',msg));row.append(cell)
+  }
+  qb.append(row)
+ }
+ qt.append(qb);qw.append(qt);quality.append(qw,makeNode('p','La cobertura y la antigüedad describen los datos disponibles; no garantizan la exactitud de una predicción.','sj-trend-note'));trends.append(quality);
  let block=makeNode('section',undefined,'sj-trends');block.append(makeNode('h3','Tendencias del partido'),makeNode('p',selectedVenue==='match'?'Últimos partidos del local en casa y del visitante fuera.':'Últimos partidos según la condición elegida.','sj-trend-note'));
  let tableWrap=makeNode('div',undefined,'sj-trend-scroll'),table=makeNode('table',undefined,'sj-trend-table'),thead=makeNode('thead'),tr=makeNode('tr');
  for(const head of ['Mercado',show(fixture.local)+' · 5',show(fixture.local)+' · 10',show(fixture.visitante)+' · 5',show(fixture.visitante)+' · 10'])tr.append(makeNode('th',head));thead.append(tr);table.append(thead);
