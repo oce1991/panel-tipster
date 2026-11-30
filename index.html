@@ -226,6 +226,7 @@ html[data-access-role='guest'] nav [data-view='bankroll'], html[data-access-role
   <button data-view="dashboard" class="active"><span class="icon">📊</span>Panel</button>
   <button data-view="jornada"><span class="icon">📅</span>Jornada</button>
   <button data-view="standings"><span class="icon">🏆</span>Tabla</button>
+  <button data-view="bets">Mis apuestas</button>
   
   <button data-view="bankroll"><span class="icon">⚙️</span>Ajustes</button>
 </nav>
@@ -655,7 +656,8 @@ html[data-access-role='guest'] nav [data-view='bankroll'], html[data-access-role
   </div>
 
   <!-- BETS LOG -->
-  <div class="view" id="view-bets" hidden>
+  <div class="view" id="view-bets">
+    <div class="card"><h2>Resumen de mis apuestas</h2><p class="hint">Calculado con tus apuestas resueltas. Las pendientes y anuladas no cuentan para el acierto ni el rendimiento.</p><div id="betSummary" class="statgrid"></div></div>
     <div class="card">
       <h2><span class="tag">Registro</span> Nueva apuesta</h2>
       <div class="grid3">
@@ -4337,6 +4339,18 @@ function setBetsFilter(f){
   renderBets();
 }
 function renderBets(){
+  const settled=BETS.filter(b=>b.status==='win'||b.status==='loss');
+  const wins=settled.filter(b=>b.status==='win').length;
+  const stake=settled.reduce((sum,b)=>sum+(Number(b.stake)||0),0);
+  const pl=settled.reduce((sum,b)=>sum+(Number(betPL(b))||0),0);
+  const summary=document.getElementById('betSummary');
+  if(summary) summary.innerHTML=[
+    ['Registradas',String(BETS.length)],
+    ['Resueltas',String(settled.length)],
+    ['Acierto',settled.length?(wins/settled.length*100).toFixed(1)+' %':'—'],
+    ['Beneficio',settled.length?pl.toFixed(2)+' €':'—'],
+    ['Rendimiento',stake?(pl/stake*100).toFixed(1)+' %':'—']
+  ].map(([label,value])=>'<div class="stat"><div class="stat-label">'+label+'</div><div class="stat-value">'+value+'</div></div>').join('');
   document.querySelectorAll('.bets-filter-btn').forEach(b=>b.classList.toggle('active', b.dataset.filter===BETS_FILTER));
   const tbody = document.querySelector('#betsTable tbody');
   tbody.innerHTML='';
@@ -4864,10 +4878,6 @@ async function boot(){
     if((data.session.user.email||'').toLowerCase()===GUEST_EMAIL){
       guestUserId=data.session.user.id;
       document.documentElement.dataset.accessRole='guest';
-      const view=document.getElementById('view-bets'); view.hidden=false;
-      const btn=document.createElement('button'); btn.dataset.view='bets'; btn.textContent='Mis apuestas';
-      btn.addEventListener('click',()=>switchToView('bets'));
-      document.getElementById('tabs').appendChild(btn);
     }
   } catch(e){
     document.getElementById('authGate').style.display = 'flex';
