@@ -4,8 +4,17 @@ const markets={corners:{title:'Córneres',keys:['hc','ac'],line:4.5},goals:{titl
 const valid=x=>x!==null&&x!==undefined&&x!==''&&Number.isFinite(Number(x))&&Number(x)>=0;
 function calculate(rows,team,venue,market,line,limit,cutoff,side='for'){
  const spec=markets[market==='btts'?'goals':market];if(!spec||!['home','away','all'].includes(venue)||!['for','against','total'].includes(side)||(market!=='btts'&&(!Number.isFinite(line)||line<0||line>100))||![5,10,20,50].includes(limit))throw Error('Filtros inválidos');
- const seen=new Set();const selected=(rows||[]).filter(x=>x&&x.d&&x.d<cutoff&&(venue==='all'?(x.h===team||x.a===team):venue==='home'?x.h===team:x.a===team)).sort((a,b)=>String(b.d).localeCompare(String(a.d))).filter(x=>{let k=[x.d,x.h,x.a].join('|');if(seen.has(k))return false;seen.add(k);return true}).slice(0,limit);
- let missing=0;const games=[];for(const x of selected){let h=x[spec.keys[0]],a=x[spec.keys[1]];if(!valid(h)||!valid(a)){missing++;continue}let isHome=x.h===team,own=Number(isHome?h:a),against=Number(isHome?a:h),value=side==='total'?own+against:side==='against'?against:own;games.push({date:x.d,home:x.h,away:x.a,own,against,value,hit:market==='btts'?own>0&&against>0:value>line})}const n=games.length;return{reviewed:selected.length,missing,count:n,avg:n?games.reduce((sum,g)=>sum+g.value,0)/n:null,against:n?games.reduce((sum,g)=>sum+g.against,0)/n:null,hits:games.filter(g=>g.hit).length,games};
+ const byMatch=new Map(),conflicts=new Set();
+ for(const x of rows||[]){
+  if(!x||typeof x.d!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x.d)||x.d>=cutoff||!(venue==='all'?(x.h===team||x.a===team):venue==='home'?x.h===team:x.a===team))continue;
+  const key=[x.d,x.h,x.a].join('|'),prev=byMatch.get(key);
+  if(!prev){byMatch.set(key,x);continue}
+  const [h,a]=spec.keys;
+  if((valid(prev[h])&&valid(x[h])&&Number(prev[h])!==Number(x[h]))||(valid(prev[a])&&valid(x[a])&&Number(prev[a])!==Number(x[a])))conflicts.add(key);
+  else if((!valid(prev[h])||!valid(prev[a]))&&valid(x[h])&&valid(x[a]))byMatch.set(key,x);
+ }
+ const selected=[...byMatch.entries()].sort((a,b)=>b[1].d.localeCompare(a[1].d)).slice(0,limit).filter(([key])=>!conflicts.has(key)).map(([,row])=>row);
+ let missing=0;const games=[];for(const x of selected){let h=x[spec.keys[0]],a=x[spec.keys[1]];if(!valid(h)||!valid(a)){missing++;continue}let isHome=x.h===team,own=Number(isHome?h:a),against=Number(isHome?a:h),value=side==='total'?own+against:side==='against'?against:own;games.push({date:x.d,home:x.h,away:x.a,own,against,value,hit:market==='btts'?own>0&&against>0:value>line})}const n=games.length;return{reviewed:selected.length,missing,conflicts:conflicts.size,count:n,avg:n?games.reduce((sum,g)=>sum+g.value,0)/n:null,against:n?games.reduce((sum,g)=>sum+g.against,0)/n:null,hits:games.filter(g=>g.hit).length,games};
 }
 function previewData(rows,team,cutoff){
  const goals=calculate(rows,team,'all','goals',0,10,cutoff,'for');
@@ -31,6 +40,14 @@ const style=d.createElement('style');style.textContent=`
 .sj-model{display:flex;gap:3px}.sj-model span{flex:1;text-align:center;padding:8px 2px;background:#344333;color:#e8f3df;font-size:14px;font-weight:800;border-radius:4px}.sj-model span:first-child{background:#7dac24;color:#10170b}.sj-model span:last-child{background:#406856;color:#fff}
 @media(max-width:760px){.sj-preview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.sj-hero{padding:16px!important}.sj-preview-card{padding:11px}.sj-crest{height:66px!important}.sj-crest img{width:60px!important;height:60px!important;max-width:60px!important}}
 @media(max-width:350px){.sj-preview-grid{grid-template-columns:1fr}}
+
+.sj-pred-value{font-size:26px;font-weight:800;color:#d2ff4e}.sj-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.sj-comparison>h3,.sj-comparison>p{grid-column:1/-1}
+.sj-compare-card{background:#252d2c;border:1px solid #465349;border-radius:12px;padding:14px;min-width:0}
+.sj-compare-card h4{font-size:14px;color:#f3f7f1;margin:0 0 12px}
+.sj-compare-line{margin:9px 0}.sj-compare-label{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:12px;color:#edf3ec}
+.sj-compare-label span{overflow-wrap:anywhere}.sj-compare-label strong{white-space:nowrap;color:#d2ff4e}.sj-bar-track{height:7px;border-radius:5px;background:#46504c;overflow:hidden;margin-top:5px}.sj-bar-fill{height:100%;background:#c8ff37;border-radius:5px}
+@media(max-width:650px){.sj-comparison{grid-template-columns:1fr}}
 `;d.head.append(style);
 const area=d.createElement('div');area.className='card';area.innerHTML='<div id="sj-hero"></div><div id="sj-trends"></div><h2>Analiza un partido de la jornada</h2><p class="hint">Selecciona una liga y una jornada para abrir la ficha con sus datos disponibles. Los partidos proceden de tus calendarios cargados.</p><div class="grid2"><div><label for="sj-league">Liga</label><select id="sj-league"></select></div><div><label for="sj-round">Jornada</label><select id="sj-round"></select></div><div><label for="sj-match">Partido</label><select id="sj-match"></select></div><div><label for="sj-window">Últimos partidos por condición</label><select id="sj-window"><option>5</option><option selected>10</option><option>20</option><option value="50">Hasta 50</option></select></div><div><label for="sj-venue">Condición de los partidos</label><select id="sj-venue"><option value="match">Local en casa y visitante fuera</option><option value="all">Todos los partidos</option><option value="home">Ambos equipos en casa</option><option value="away">Ambos equipos fuera</option></select></div><div><label for="sj-market">Mercado</label><select id="sj-market"><option value="corners">Córneres</option><option value="goals">Goles</option><option value="btts">Ambos marcan</option><option value="shots">Tiros</option><option value="target">Tiros a puerta</option><option value="fouls">Faltas</option><option value="cards">Tarjetas registradas</option></select></div><div id="sj-side-wrap"><label for="sj-side">Qué quieres analizar</label><select id="sj-side"><option value="total">Total del partido</option><option value="for">A favor del equipo</option><option value="against">En contra del equipo</option></select></div><div id="sj-line-wrap"><label for="sj-line">Línea: más de</label><input id="sj-line" type="number" min="0" max="100" step="0.5" value="9.5"></div></div><p class="hint" id="sj-status" aria-live="polite"></p><div id="sj-result"></div><p class="hint">Son frecuencias históricas, no probabilidades pronosticadas. Las tarjetas corresponden a las registradas en la fuente, no a puntos de una casa. Los datos ausentes no cuentan como cero.</p>';view.insertBefore(area,view.firstChild);
 const show=n=>root.displayTeamName?.(n)||n;function add(sel,value,text){let o=d.createElement('option');o.value=value;o.textContent=text;sel.append(o)}
@@ -66,11 +83,21 @@ function render(){
  averageCard('Goles por partido','goals');averageCard('Córneres por partido','corners');
  const modelCard=card('Modelo · resultado 1X2');
  let model=null;const ht=findTeamInLiga(fixture.local,fixture.liga),at=findTeamInLiga(fixture.visitante,fixture.liga);
- if(date&&date>=today&&hp.goals.count>=5&&ap.goals.count>=5&&ht&&at&&[ht.gfh,ht.gah,at.gfa,at.gaa].every(Number.isFinite)){
+ if(date&&date>=today&&calculate(rows,home,'home','goals',0,10,cutoff,'for').count>=5&&calculate(rows,away,'away','goals',0,10,cutoff,'for').count>=5&&ht&&at&&[ht.gfh,ht.gah,at.gfa,at.gaa].every(v=>Number.isFinite(v)&&v>=0)){
   try{const m=predictGoals(ht,at,fixture.liga,2.5);if([m.p1,m.pX,m.p2].every(v=>Number.isFinite(v)&&v>=0&&v<=1))model=m}catch(e){console.warn('Modelo no disponible',e)}
  }
  if(model){const bar=makeNode('div',undefined,'sj-model');for(const v of [model.p1,model.pX,model.p2])bar.append(makeNode('span',Math.round(v*100)+' %'));modelCard.append(bar,makeNode('small','1 local · X empate · 2 visitante. Estimación del modelo, no garantía.'))}else modelCard.append(makeNode('small',date&&date<today?'Modelo no mostrado para partidos pasados.':'Modelo no disponible: faltan datos suficientes o fecha confirmada.'));
  
+ let projected=null;
+ if(model){
+  projected=makeNode('div',undefined,'sj-preview-grid');
+  let p15=null;try{p15=predictGoals(ht,at,fixture.liga,1.5).pOver}catch(e){console.warn('Estimación de goles no disponible',e)}
+  for(const [name,value] of [['Más de 1,5 goles',p15],['Más de 2,5 goles',model.pOver],['Ambos marcan',model.pBTTS]]){
+   const el=makeNode('section',undefined,'sj-preview-card');el.append(makeNode('h4',name+' · modelo'));
+   const val=Number.isFinite(value)&&value>=0&&value<=1?Math.round(value*100)+' %':'—';
+   el.append(makeNode('div',val,'sj-pred-value'),makeNode('small','Estimación del modelo; no es frecuencia histórica.'));projected.append(el);
+  }
+ }
  const trendsQuick=makeNode('div',undefined,'sj-preview-grid');
  for(const [marketName,lineValue,title] of [['goals',1.5,'Más de 1,5 goles'],['goals',2.5,'Más de 2,5 goles'],['btts',0,'Ambos marcan'],['corners',9.5,'Más de 9,5 córneres']]){
   const el=makeNode('section',undefined,'sj-preview-card'),values=makeNode('div',undefined,'sj-preview-values');
@@ -80,11 +107,24 @@ function render(){
   el.append(values,makeNode('small','Local en casa · visitante fuera'+(h.missing||a.missing?' · '+(h.missing+a.missing)+' sin datos':'')));
   trendsQuick.append(el);
  }
- top.append(makeNode('span','Previa en datos','sj-preview-heading'),dashboard,trendsQuick);
+ top.append(makeNode('span','Previa en datos','sj-preview-heading'),dashboard);if(projected)top.append(projected);top.append(trendsQuick);
 
  let label=isBtts?'Ambos marcan':markets[market].title+' · '+({total:'total del partido',for:'a favor',against:'en contra'})[side]+' · más de '+line;
  status.textContent=(date?'Partido: '+date.split('-').reverse().join('/')+' · '+(schedule.time?schedule.time+' h':'hora pendiente')+' · ':'')+'Histórico anterior al '+cutoff+' · '+label+'.';
  const selectedVenue=$('sj-venue').value,homeVenue=selectedVenue==='match'?'home':selectedVenue,awayVenue=selectedVenue==='match'?'away':selectedVenue;
+
+ let chart=makeNode('section',undefined,'sj-trends sj-comparison');chart.append(makeNode('h3','Comparativa de tendencias'),makeNode('p','Últimos 10 partidos según la condición seleccionada. Las barras son frecuencias históricas, no probabilidades del modelo.','sj-trend-note'));
+ for(const [m,ln,title] of [['goals',1.5,'Más de 1,5 goles'],['goals',2.5,'Más de 2,5 goles'],['btts',0,'Ambos marcan'],['corners',9.5,'Más de 9,5 córneres']]){
+  const panel=makeNode('div',undefined,'sj-compare-card');panel.append(makeNode('h4',title));
+  for(const [team,place] of [[home,homeVenue],[away,awayVenue]]){
+   const x=calculate(rows,team,place,m,ln,10,cutoff,'total'),line=makeNode('div',undefined,'sj-compare-line'),header=makeNode('div',undefined,'sj-compare-label');
+   header.append(makeNode('span',show(team)),makeNode('strong',x.count?x.hits+'/'+x.count+' · '+Math.round(100*x.hits/x.count)+' %':'Sin datos'));
+   const track=makeNode('div',undefined,'sj-bar-track'),fill=makeNode('div',undefined,'sj-bar-fill');fill.style.width=(x.count?100*x.hits/x.count:0)+'%';track.append(fill);line.append(header,track);
+   if(x.count<5)line.append(makeNode('small',x.count?'Muestra pequeña':'Sin registros suficientes','sj-trend-note'));panel.append(line)
+  }
+  chart.append(panel)
+ }
+ trends.append(chart);
  let quality=makeNode('section',undefined,'sj-trends');quality.append(makeNode('h3','Calidad de los datos'),makeNode('p','Cobertura de los últimos 10 partidos según la condición seleccionada. La antigüedad se mide desde la fecha de referencia.','sj-trend-note'));
  let qw=makeNode('div',undefined,'sj-trend-scroll'),qt=makeNode('table',undefined,'sj-trend-table'),qh=makeNode('thead'),qr=makeNode('tr');
  for(const h of ['Equipo','Goles','Córneres','Tarjetas'])qr.append(makeNode('th',h));qh.append(qr);qt.append(qh);let qb=makeNode('tbody');
@@ -96,6 +136,7 @@ function render(){
    const latest=st.games[0]?.date,age=latest?Math.floor((Date.parse(cutoff+'T00:00:00Z')-Date.parse(latest+'T00:00:00Z'))/86400000):null;
    let msg=st.count<5?'Muestra pequeña':st.count<10?'Cobertura parcial':'Cobertura completa';
    if(st.missing)msg+=' · '+st.missing+' sin dato';
+   if(st.conflicts)msg+=' · '+st.conflicts+' conflicto(s) excluidos';
    if(age!==null&&age>90)msg+=' · último dato hace '+age+' días';
    cell.append(makeNode('span',msg));row.append(cell)
   }
