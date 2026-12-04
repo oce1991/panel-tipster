@@ -179,6 +179,16 @@
 .dashboard-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 15px}.dashboard-kpis>div{background:#2a3030;border:1px solid #445047;border-radius:12px;padding:16px}.dashboard-kpis strong,.dashboard-kpis span{display:block}.dashboard-kpis strong{color:#c8ff37;font-size:26px}.dashboard-kpis span{color:#d2d9d3;font-size:12px}.dashboard-fixture{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;text-align:left;background:#2a3030;border:1px solid #414c45;border-radius:10px;color:#f4f7f1;padding:12px;margin:8px 0;cursor:pointer}.dashboard-fixture span{color:#c0ccc2;font-size:12px;flex:1}.dashboard-fixture strong{flex:2;display:flex;align-items:center;gap:6px;justify-content:center}.dashboard-fixture small{color:#bdc7bd}.dashboard-fixture em{color:#c8ff37;font-size:12px;font-style:normal}@media(max-width:700px){.dashboard-kpis>div{padding:10px}.dashboard-kpis strong{font-size:21px}.dashboard-fixture{flex-wrap:wrap}.dashboard-fixture span{flex-basis:100%}.dashboard-fixture strong{justify-content:flex-start;flex:1 1 auto}}
 .dashboard-day-nav{display:flex;align-items:center;justify-content:center;gap:14px;margin:14px 0}.dashboard-day-nav #dash-day-label{min-width:175px;text-align:center;color:#f2f6f0;font-weight:700}.dashboard-day-nav button{min-width:44px;padding:8px 12px}.dashboard-day-nav button:disabled{opacity:.4;cursor:not-allowed}
 html[data-access-role='guest'] nav [data-view='bankroll'], html[data-access-role='guest'] .result-toggle-btn, html[data-access-role='guest'] .result-form { display:none !important; }
+
+.dashboard-fav-row{display:flex;align-items:flex-start;gap:8px;margin:9px 0}
+.dashboard-fav-main{flex:1;min-width:0}.dashboard-fav-main .dashboard-fixture{margin:0;width:100%}
+.dashboard-star{flex:0 0 42px;width:42px;height:44px;background:#252d2a;color:#cbd2c8;border:1px solid #536054;border-radius:10px;font-size:30px;line-height:1;cursor:pointer}
+.dashboard-star[aria-pressed="true"]{color:#ffdc00;text-shadow:0 0 12px rgba(255,215,0,.65);border-color:#d6b600}
+.dashboard-star:focus-visible{outline:2px solid #ffdc00;outline-offset:3px}
+.dashboard-note{margin-top:7px;padding:12px;background:#252c2a;border:1px solid #48564a;border-radius:10px}
+.dashboard-note label{display:block;color:#e5eee4;font-size:13px;font-weight:700;margin-bottom:5px}
+.dashboard-note textarea{width:100%;min-height:64px;resize:vertical;color:#f8faf6;background:#171d1b;border:1px solid #627067;border-radius:7px;padding:9px;font:inherit}
+.dashboard-note-actions{display:flex;align-items:center;gap:10px;margin-top:8px}.dashboard-note-status{color:#d8e2d7;font-size:12px}
 </style>
 <link rel="stylesheet" href="panel-redesign.css?v=20261126h">
 <style>.team-crest{width:26px;height:26px;object-fit:contain;vertical-align:middle;margin-right:7px;background:rgba(255,255,255,.08);border-radius:4px}</style>
@@ -839,6 +849,7 @@ function blankSide(){ return {mp:0,gf:0,ga:0,cmp:0,cf:0,ca:0,crmp:0,crf:0,cra:0,
 
 // ---------- Supabase storage layer ----------
 let sbClient = null;
+let activeUserId=null, MATCH_FAVORITES=new Map(), favoritesAvailable=false;
 const GUEST_EMAIL = 'jordipuigbo@gmail.com';
 let guestUserId = null;
 async function requestGateLink(){
@@ -4658,6 +4669,23 @@ function changeDashboardDay(delta){
 function dashboardDay(today,offset){
   const date=new Date(today+'T12:00:00Z');date.setUTCDate(date.getUTCDate()+offset);return date.toISOString().slice(0,10);
 }
+
+async function loadFavorites(){
+ MATCH_FAVORITES=new Map();favoritesAvailable=false;
+ try{
+  for(let offset=0;;offset+=500){
+   const {data,error}=await sbClient.from('tipster_favorites').select('fixture_key,favorite,note').eq('user_id',activeUserId).order('fixture_key').range(offset,offset+499);
+   if(error)throw error;
+   for(const row of data||[])MATCH_FAVORITES.set(row.fixture_key,{favorite:row.favorite===true,note:typeof row.note==='string'?row.note:''});
+   if(!data||data.length<500)break;
+  }
+  favoritesAvailable=true;
+ }catch(e){console.error('No se han podido cargar los favoritos',e)}
+}
+async function writeFavorite(key,value){
+ const {error}=await sbClient.from('tipster_favorites').upsert({user_id:activeUserId,fixture_key:key,favorite:value.favorite,note:value.note,updated_at:new Date().toISOString()});
+ if(error)throw error;MATCH_FAVORITES.set(key,value);
+}
 function renderMatchOverview(){
   const summary=document.getElementById('dashboardOverview'),upcoming=document.getElementById('dashboardUpcoming');if(!summary||!upcoming)return;
   const ligas=new Set(FIXTURES.map(f=>f.liga).filter(Boolean)),teamCount=TEAMS.length,logs=buildCombinedMatchLogs(),matchCount=Object.values(logs).reduce((n,a)=>n+a.length,0);
@@ -4668,7 +4696,37 @@ function renderMatchOverview(){
   document.getElementById('dash-prev-day').disabled=dashboardDayOffset===0;document.getElementById('dash-next-day').disabled=dashboardDayOffset===2;
   const games=FIXTURES.map(f=>({f,...fixtureSchedule(f)})).filter(x=>x.date===selected).sort((a,b)=>(a.time||'99:99').localeCompare(b.time||'99:99')||String(a.f.liga).localeCompare(String(b.f.liga)));
   upcoming.replaceChildren();if(!games.length){upcoming.textContent='No hay partidos con fecha reconocible para este día en los calendarios cargados.';return}
-  for(const {f,date,time} of games){const row=document.createElement('button');row.type='button';row.className='dashboard-fixture';const h=window.displayTeamName?.(f.local)||f.local,a=window.displayTeamName?.(f.visitante)||f.visitante;row.innerHTML=`<span>${escapeHtml(date.split('-').reverse().join('/'))} · ${time?escapeHtml(time)+' h':'Hora pendiente'} · ${escapeHtml(f.liga)} · Jornada ${escapeHtml(f.jornada)}</span><strong>${teamCrest(f.local,f.liga)} ${escapeHtml(h)} <small>vs</small> ${teamCrest(f.visitante,f.liga)} ${escapeHtml(a)}</strong><em>Ver estadísticas →</em>`;row.addEventListener('click',()=>{if(typeof window.openFixtureStats==='function')window.openFixtureStats(f.id);else switchToView('jornada')});upcoming.appendChild(row)}
+
+  for(const {f,date,time} of games){
+    const key=matchMetaKey(f),saved=MATCH_FAVORITES.get(key)||{favorite:false,note:''};
+    const wrap=document.createElement('div');wrap.className='dashboard-fav-row';
+    const star=document.createElement('button');star.type='button';star.className='dashboard-star';star.setAttribute('aria-pressed',String(saved.favorite));star.setAttribute('aria-label',(saved.favorite?'Quitar de favoritos: ':'Añadir a favoritos: ')+(window.displayTeamName?.(f.local)||f.local)+' - '+(window.displayTeamName?.(f.visitante)||f.visitante));star.textContent=saved.favorite?'★':'☆';star.disabled=!favoritesAvailable;
+    const main=document.createElement('div');main.className='dashboard-fav-main';
+    const row=document.createElement('button');row.type='button';row.className='dashboard-fixture';const h=window.displayTeamName?.(f.local)||f.local,a=window.displayTeamName?.(f.visitante)||f.visitante;
+    row.innerHTML=`<span>${escapeHtml(date.split('-').reverse().join('/'))} · ${time?escapeHtml(time)+' h':'Hora pendiente'} · ${escapeHtml(f.liga)} · Jornada ${escapeHtml(f.jornada)}</span><strong>${teamCrest(f.local,f.liga)} ${escapeHtml(h)} <small>vs</small> ${teamCrest(f.visitante,f.liga)} ${escapeHtml(a)}</strong><em>Ver estadísticas →</em>`;
+    row.addEventListener('click',()=>{if(typeof window.openFixtureStats==='function')window.openFixtureStats(f.id);else switchToView('jornada')});main.appendChild(row);
+    const noteBox=document.createElement('div');noteBox.className='dashboard-note';noteBox.hidden=!saved.favorite;
+    const label=document.createElement('label');label.textContent='Mi nota';const input=document.createElement('textarea');input.maxLength=2000;input.placeholder='Escribe tu nota para este partido…';input.value=saved.note;label.appendChild(input);
+    const actions=document.createElement('div');actions.className='dashboard-note-actions';
+    const save=document.createElement('button');save.type='button';save.className='btn';save.textContent='Guardar nota';
+    const status=document.createElement('span');status.className='dashboard-note-status';status.setAttribute('role','status');actions.append(save,status);noteBox.append(label,actions);main.appendChild(noteBox);
+    star.addEventListener('click',async()=>{
+      star.disabled=true;save.disabled=true;status.textContent='Guardando…';
+      const current=MATCH_FAVORITES.get(key)||{favorite:false,note:''},next={favorite:!current.favorite,note:current.note};
+      try{await writeFavorite(key,next);star.textContent=next.favorite?'★':'☆';star.setAttribute('aria-pressed',String(next.favorite));star.setAttribute('aria-label',(next.favorite?'Quitar de favoritos: ':'Añadir a favoritos: ')+h+' - '+a);noteBox.hidden=!next.favorite;status.textContent='Guardado';}
+      catch(e){status.textContent='No se ha podido guardar. Inténtalo de nuevo.';alert('No se ha podido guardar el favorito. Comprueba tu conexión.')}
+      finally{star.disabled=false;save.disabled=false}
+    });
+    save.addEventListener('click',async()=>{
+      star.disabled=true;save.disabled=true;status.textContent='Guardando…';
+      const next={favorite:true,note:input.value};
+      try{await writeFavorite(key,next);status.textContent='Nota guardada';}
+      catch(e){status.textContent='No se ha podido guardar la nota. Inténtalo de nuevo.'}
+      finally{star.disabled=false;save.disabled=false}
+    });
+    wrap.append(star,main);upcoming.appendChild(wrap)
+  }
+  if(!favoritesAvailable){const warning=document.createElement('p');warning.className='hint';warning.textContent='No se han podido cargar tus favoritos. Recarga la página para volver a intentarlo.';upcoming.prepend(warning)}
 }
 function renderDashboard(){
   renderLastUpdateInfo();
@@ -4930,6 +4988,7 @@ async function boot(){
       document.getElementById('authGate').style.display = 'flex';
       return;
     }
+    activeUserId=data.session.user.id;
     if((data.session.user.email||'').toLowerCase()===GUEST_EMAIL){
       guestUserId=data.session.user.id;
       document.documentElement.dataset.accessRole='guest';
@@ -4982,6 +5041,7 @@ async function boot(){
     await saveBetsState();
   }
   PICKED_MATCHES = new Set(await loadPicks());
+  await loadFavorites();
   recomputeTeams();
   document.getElementById('bk_initial').value = BANKCFG.initial;
   document.getElementById('bk_fraction').value = BANKCFG.fraction;
