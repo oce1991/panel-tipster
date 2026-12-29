@@ -1,0 +1,76 @@
+(function(root){
+'use strict';
+const d=root.document,A=root.PanelAnalyst;if(!d||!A)return;
+const $=id=>d.getElementById(id),anchor=$('fa-panel')||$('sj-result');if(!anchor)return;
+function el(tag,txt,cls){const e=d.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e}
+const dec=(x,n=1)=>Number.isFinite(x)?x.toLocaleString('es-ES',{minimumFractionDigits:n,maximumFractionDigits:n}):'—';
+const pct=x=>Number.isFinite(x)?dec(100*x,1)+' %':'—';
+const show=n=>root.displayTeamName?.(n)||n;
+const style=el('style');style.textContent=`
+.pa-panel{background:#242b2c;border:1px solid #53634b;border-radius:14px;padding:16px;margin:16px 0;color:#f2f6f1;min-width:0}.pa-panel h2{color:#d2ff4e;font-size:19px;margin:0 0 8px}.pa-panel h3{margin:18px 0 9px;font-size:15px}.pa-panel .hint{color:#c4cfc5;font-size:12px;line-height:1.55}.pa-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:15px 0}.pa-tabs button{border:1px solid #53634b;background:#151d1c;color:#f2f6f1;font-weight:700;border-radius:7px;padding:10px 12px;cursor:pointer;font-size:12px}.pa-tabs button[aria-pressed=true]{background:#c8ff37;color:#17220d;border-color:#c8ff37}.pa-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.pa-grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}.pa-tile{background:#151d1c;border:1px solid #46534b;border-radius:10px;padding:12px;min-width:0}.pa-tile strong{display:block;color:#d2ff4e;font-size:24px;margin:6px 0;overflow-wrap:anywhere}.pa-tile small{display:block;color:#c5d0c4;font-size:11px;line-height:1.45;overflow-wrap:anywhere}.pa-scroll{overflow:auto;border:1px solid #49554d;border-radius:8px;margin:10px 0}.pa-scroll table{border-collapse:collapse;min-width:370px;width:100%;font-size:12px}.pa-scroll td,.pa-scroll th{padding:9px 10px;text-align:right;border-bottom:1px solid #455047;color:#e8f0e7;white-space:nowrap}.pa-scroll th{color:#cbd6c9;background:#202927;font-weight:700}.pa-scroll td:first-child,.pa-scroll th:first-child{text-align:left}.pa-controls{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}.pa-controls label{flex:1;min-width:120px;letter-spacing:0;text-transform:none;color:#dfe9dc;font-size:12px}.pa-controls select{margin-top:5px;width:100%;background:#151c1c;color:white;border:1px solid #53634b}.pa-rank{margin:12px 0}.pa-rank h4{font-size:12px;margin:0 0 5px;color:#e0e9df}.pa-barrow{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;gap:7px;margin:4px 0}.pa-track{height:8px;background:#3d4841;border-radius:5px;overflow:hidden}.pa-fill{height:100%;background:#c8ff37;border-radius:5px}.pa-fill.away{background:#77c8ff}.pa-barrow span{font-size:11px;text-align:right}.pa-legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px}.pa-good{color:#c8ff37}.pa-away{color:#77c8ff}.pa-warn{background:#332d21;border:1px solid #766344;border-radius:8px;padding:10px;color:#f5deb2;font-size:12px;line-height:1.45;margin:12px 0}.pa-notice{margin:12px 0;color:#c4cfc5;font-size:12px}.pa-radar{display:block;width:100%;max-width:440px;margin:auto}.pa-panel [hidden]{display:none!important}@media(max-width:600px){.pa-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pa-tile strong{font-size:20px}.pa-panel{padding:12px}.pa-tabs button{flex:1;padding:9px 6px}.pa-scroll table{min-width:340px}}
+`;d.head.append(style);
+const panel=el('section',undefined,'pa-panel');panel.id='pa-analyst';panel.append(el('h2','Motor de córners y perfil de juego'));
+const intro=el('p','Modelos experimentales y estadísticas previas al partido, independientes de los pronósticos actuales.','hint');panel.append(intro);
+const tabs=el('div',undefined,'pa-tabs'),out=el('div');out.setAttribute('aria-live','polite');panel.append(tabs,out);anchor.before(panel);
+let active='corners',n=10,venue='match',line=9.5,cache=null;
+function tab(name,label){const b=el('button',label);b.type='button';b.dataset.tab=name;b.setAttribute('aria-pressed',String(name===active));b.addEventListener('click',()=>{active=name;render()});tabs.append(b)}
+tab('corners','Córners 2.0');tab('profile','Perfil de juego');tab('validation','Validación');
+function table(headers,rows){const wrap=el('div',undefined,'pa-scroll'),t=el('table'),thead=el('thead'),tr=el('tr');headers.forEach(h=>tr.append(el('th',h)));thead.append(tr);t.append(thead);const body=el('tbody');rows.forEach(row=>{const r=el('tr');row.forEach((v,i)=>{const c=el(i===0?'th':'td',String(v??'—'));if(i===0)c.setAttribute('scope','row');r.append(c)});body.append(r)});t.append(body);wrap.append(t);out.append(wrap)}
+function tile(box,label,value,note){const v=el('div',undefined,'pa-tile');v.append(el('small',label),el('strong',value),el('small',note));box.append(v)}
+function control(box,label,options,value,change){const l=el('label',label),s=el('select');s.setAttribute('aria-label',label);options.forEach(([v,t])=>{const o=el('option',t);o.value=String(v);s.append(o)});s.value=String(value);s.addEventListener('change',()=>{change(s.value);render()});l.append(s);box.append(l)}
+function selected(){try{const f=FIXTURES.find(x=>String(x.id)===$('sj-match')?.value&&x.liga===$('sj-league')?.value);if(!f)return null;return {...f,date:fixtureSchedule(f).date}}catch{return null}}
+function today(){return new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Madrid'})}
+function read(f){const aliases=typeof TEAM_ALIASES==='undefined'?{}:TEAM_ALIASES,cutoff=f.date<today()?f.date:today(),raw=buildBacktestMatchLogs()[f.liga]||[],rows=A.prepareRows(raw,aliases);
+ /* Exact fingerprint avoids stale estimates after a sync/import. No persistent local data. */
+ const k=JSON.stringify([f.liga,f.local,f.visitante,cutoff,rows]);if(cache?.key!==k)cache={key:k,data:A.analyze(rows,f.local,f.visitante,cutoff,aliases)};
+ return {...cache.data,cutoff,aliases,count:rows.filter(r=>r.d<cutoff).length};
+}
+function trends(data,f){out.append(el('h3','Forma de córners · casa / fuera'));const result=[];for(const w of [5,10,20]){const p=A.compareProfiles(data.rows,f.local,f.visitante,'match',w,data.aliases);const val=(x,k)=>dec(x.metrics[k].value)+' ('+x.metrics[k].n+')';result.push([String(w),val(p[0],'cf'),val(p[0],'ca'),val(p[0],'ct'),val(p[1],'cf'),val(p[1],'ca'),val(p[1],'ct')])}
+ table(['Últimos','Local a favor','Local en contra','Local total','Visit. a favor','Visit. en contra','Visit. total'],result);out.append(el('p','Media por partido; entre paréntesis, número de partidos con córners completos. Ventana máxima de 365 días.','hint'))}
+function corners(data,f){
+ const p=data.forecast;if(!p){out.append(el('p','Sin pronóstico: se necesitan al menos 30 partidos de liga y 4 encuentros con córners completos por equipo en su condición de casa o fuera.','pa-warn'));trends(data,f);return}
+ const grid=el('div',undefined,'pa-grid');tile(grid,'Total esperado',dec(p.mu),'Referencia simple: '+dec(p.baseline));tile(grid,show(f.local),dec(p.home),'Córners esperados · '+p.nHome+' en casa');tile(grid,show(f.visitante),dec(p.away),'Córners esperados · '+p.nAway+' fuera');out.append(grid);
+ out.append(el('p','Intervalo central aproximado del 80 %: '+p.interval[0]+'–'+p.interval[1]+' córners totales. No es una garantía.','hint'));
+ if(p.nResidual<40)out.append(el('p','Muestra de validación pequeña. Dispersión de Poisson provisional hasta reunir 40 predicciones anteriores.','pa-warn'));
+ const controls=el('div',undefined,'pa-controls');control(controls,'Línea de córners totales',Array.from({length:25},(_,i)=>[4.5+i*.5,dec(4.5+i*.5)]),line,v=>line=Number(v));out.append(controls);
+ const prob=A.lineProb(p.probs,line),tiles=el('div',undefined,'pa-grid');tile(tiles,'Más de '+dec(line),pct(prob.over),'Estimación del modelo');tile(tiles,'Menos de '+dec(line),pct(prob.under),'Estimación del modelo');tile(tiles,'Exactamente '+dec(line),pct(prob.push),Number.isInteger(line)?'Posible devolución según reglas':'No hay empate en media línea');out.append(tiles);
+ out.append(el('h3','Probabilidad por línea'));table(['Línea','Más','Menos'],[6.5,7.5,8.5,9.5,10.5,11.5,12.5].map(l=>{const v=A.lineProb(p.probs,l);return [dec(l),pct(v.over),pct(v.under)]}));
+ out.append(el('p',p.shot?'Tiros totales previstos como contexto: '+dec(p.shot.expected)+' (liga: '+dec(p.shot.league)+'). Ajuste al total de córners: '+(p.adjustment>0?'+':'')+dec(p.adjustment,2)+'; '+p.nShot+' predicciones anteriores con tiros para estimar la relación.':'Sin cobertura suficiente de tiros para ajustar la estimación.','hint'));
+ out.append(el('p','Base: hasta 20 partidos de cada equipo en su condición, más peso a los recientes, ajuste ataque/cesión del rival y regresión a la media de '+p.nLeague+' partidos de liga. Dispersión estimada con '+p.nResidual+' predicciones anteriores.','hint'));trends(data,f);
+}
+function radar(profiles){if(profiles.some(p=>p.axes.some(a=>a.value===null)))return;const ns='http://www.w3.org/2000/svg',svg=d.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 340 272');svg.setAttribute('class','pa-radar');svg.setAttribute('role','img');svg.setAttribute('aria-label','Radar de percentiles relativos a la liga; valores en las barras inferiores');
+ const pt=(i,r)=>{const a=-Math.PI/2+i*Math.PI/3;return [170+Math.cos(a)*r,136+Math.sin(a)*r]},shape=(tag,attrs)=>{const e=d.createElementNS(ns,tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,v));svg.append(e);return e},path=(vals)=>vals.map((v,i)=>pt(i,v/100*94).join(',')).join(' ');
+ for(const level of [25,50,75,100])shape('polygon',{points:path(Array(6).fill(level)),fill:'none',stroke:'#53634b','stroke-width':.8});
+ for(let i=0;i<6;i++){const [x,y]=pt(i,94);shape('line',{x1:170,y1:136,x2:x,y2:y,stroke:'#53634b','stroke-width':.8});const [lx,ly]=pt(i,120);const t=shape('text',{x:lx,y:ly,'text-anchor':'middle','dominant-baseline':'middle',fill:'#e5eee2','font-size':11});t.textContent=['Córners','Tiros','A puerta','Goles','Solidez','Control'][i]}
+ profiles.forEach((p,i)=>shape('polygon',{points:path(p.axes.map(x=>x.value)),fill:i?'#77c8ff':'#c8ff37','fill-opacity':.14,stroke:i?'#77c8ff':'#c8ff37','stroke-width':2,'stroke-linejoin':'round'}));out.append(svg);
+}
+function profile(data,f){
+ const controls=el('div',undefined,'pa-controls');control(controls,'Últimos partidos',[[5,'5'],[10,'10'],[20,'20']],n,v=>n=Number(v));control(controls,'Condición',[['match','Local en casa / visitante fuera'],['all','Todos los partidos'],['home','Ambos en casa'],['away','Ambos fuera']],venue,v=>venue=v);out.append(controls);
+ const p=A.compareProfiles(data.rows,f.local,f.visitante,venue,n,data.aliases),names=[show(f.local),show(f.visitante)],legend=el('div',undefined,'pa-legend');legend.append(el('strong',names[0],'pa-good'),el('strong',names[1],'pa-away'));out.append(legend);
+ out.append(el('p',p.map((x,i)=>names[i]+': '+x.n+' partidos ('+(x.first??'—')+' a '+(x.last??'—')+')').join(' · '),'hint'));
+ out.append(el('h3','Perfil relativo a la liga'));radar(p);
+ p[0].axes.forEach((x,i)=>{const wrap=el('div',undefined,'pa-rank');wrap.append(el('h4',x.label));for(let side=0;side<2;side++){const a=p[side].axes[i],r=el('div',undefined,'pa-barrow'),track=el('div',undefined,'pa-track');if(a.value!==null){const fill=el('div',undefined,'pa-fill'+(side?' away':''));fill.style.width=a.value+'%';track.append(fill)}r.append(track,el('span',a.value===null?'—':dec(a.value,0)));r.setAttribute('aria-label',names[side]+': '+(a.value===null?'sin datos':dec(a.value,0)+' de 100; '+a.peers+' equipos comparables'));wrap.append(r)}out.append(wrap)});
+ out.append(el('p','Percentil 0–100 de la media por partido, comparado con otros clubes en idéntica condición y ventana. En solidez y control, menos goles/córners concedidos puntúan más. No son probabilidades. Mínimo 5 partidos válidos y 6 equipos comparables.','hint'));
+ if(p.some(x=>x.axes.some(a=>a.value===null)))out.append(el('p','El radar está oculto por falta de datos comparables; las barras sin muestra aparecen como —.','hint'));
+ out.append(el('h3','Datos observados'));table(['Métrica',names[0],names[1]],Object.keys(p[0].metrics).map(k=>{const a=p[0].metrics[k],b=p[1].metrics[k],v=x=>dec(x.value)+(x.percent&&x.value!==null?' %':'')+' ('+x.n+')';return [a.label,v(a),v(b)]}));out.append(el('p','Medias por partido salvo porcentajes; muestra válida entre paréntesis. Cuota de córners = a favor/total; precisión = tiros a puerta/tiros. Sin información de ubicación de pases o presión, no se atribuyen estilos de bandas, posesión, presión o formación.','hint'));
+}
+function validation(data){
+ const c=el('div',undefined,'pa-controls');control(c,'Línea para calibración',A.lines.map(x=>[x,dec(x)]),A.lines.includes(line)?line:9.5,v=>line=Number(v));out.append(c);
+ const e=A.evaluate(data.records,A.lines.includes(line)?line:9.5);if(!e){out.append(el('p','No hay todavía suficientes partidos para una validación cronológica.','pa-warn'));return}
+ out.append(el('p',e.n+' pronósticos comparables · '+e.first+' a '+e.last+' · '+data.count+' registros previos en total.','hint'));table(['Indicador (menor es mejor)','Córners 2.0','Media simple + Poisson'],[['Error absoluto (córners)',dec(e.mae,3),dec(e.baselineMae,3)],['Brier (5 líneas)',dec(e.brier,4),dec(e.baselineBrier,4)],['Log loss (5 líneas)',dec(e.logLoss,4),dec(e.baselineLogLoss,4)]]);
+ out.append(el('p','Cobertura real del intervalo nominal del 80 %: '+pct(e.coverage)+'. '+(e.brier<e.baselineBrier?'Mejor Brier en esta muestra.':'No mejora el Brier en esta muestra.')+' No implica rendimiento futuro ni rentabilidad.','hint'));
+ if(e.n<100)out.append(el('p','Muestra reducida; no es suficiente para concluir superioridad.','pa-warn'));
+ out.append(el('h3','Calibración · más de '+dec(e.line)));table(['Rango previsto','Partidos','Media prevista','Frecuencia real'],e.bins.map(b=>[b.range,b.n,pct(b.forecast),pct(b.actual)]));out.append(el('p','La validación simula cada fecha usando solo partidos de días anteriores. Los modelos se comparan sobre exactamente los mismos encuentros, sin cuotas históricas. Las primeras fechas sin muestra suficiente no se evalúan.','hint'));
+}
+function render(){
+ for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.tab===active));out.replaceChildren();const f=selected();if(!f){out.append(el('p','Selecciona un partido de la jornada.','hint'));return}
+ if(!A.dateOK(f.date)){out.append(el('p','Fecha del partido pendiente: no se calculan estimaciones ni tendencias para evitar mezclar datos posteriores.','pa-warn'));return}
+ try{const data=read(f);out.append(el('p',show(f.local)+' — '+show(f.visitante)+' · '+f.liga+' · datos anteriores al '+data.cutoff.split('-').reverse().join('/'),'hint'));
+ if(active==='corners')corners(data,f);else if(active==='profile')profile(data,f);else validation(data);
+ }catch(e){console.warn('Panel Analyst:',e);out.append(el('p','No se ha podido calcular el análisis con los datos cargados.','pa-warn'))}
+}
+for(const id of ['sj-league','sj-round','sj-match'])$(id)?.addEventListener('change',render);
+d.querySelector('nav.tabs')?.addEventListener('click',e=>{if(e.target.closest('button')?.dataset.view==='stats')render()});
+const original=root.openFixtureStats;if(typeof original==='function')root.openFixtureStats=function(...args){const result=original.apply(this,args);render();return result};
+render();
+})(typeof window!=='undefined'?window:globalThis);
