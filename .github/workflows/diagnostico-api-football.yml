@@ -1,0 +1,21 @@
+name: Diagnóstico API-Football (manual)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: diagnostico-api-football
+  cancel-in-progress: false
+jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+      - name: Validar diagnóstico local
+        run: node --test tests/diagnostico-api-football.test.cjs
+      - name: Comprobar plan y cobertura sin almacenar datos
+        env:
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+        run: node scripts/diagnostico-api-football.cjs
